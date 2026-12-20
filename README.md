@@ -50,9 +50,13 @@ Needs Python 3.10+. Clone the repository and double-click `install.cmd`. It crea
 |---|---|
 | Drag the dots | Move the bar to any screen edge, on any monitor. Top and bottom turn it horizontal. |
 | Click | Open or close the list |
-| Right-click | Mark all as read · wave style and preview · open Claude · **Start with Windows** · **Track Code sessions (hooks)** · quit |
+| Right-click | Mark all as read · wave style and preview · open Claude · **Start with Windows** · **Track Code sessions (hooks)** · **Check for updates** · quit |
 
 The interface follows your Windows language (German or English).
+
+## Updates
+
+Right-click → **Check for updates**. If a newer release exists, Claude Pulse downloads it, replaces its files and restarts. It also checks quietly once a day and then shows *Update available* in the menu – it never updates without you clicking.
 
 ## Uninstall
 
@@ -67,6 +71,7 @@ Right-click the bar → **Remove hooks and autostart, then quit**. Then delete t
 | `quellen.py` | Reads hook data, Windows notifications and the Claude window title |
 | `claude_pulse_hook.py` | Called by Claude Code; standard library only |
 | `einrichtung.py` | Adds/removes hooks and autostart (`python einrichtung.py install` / `uninstall`) |
+| `aktualisierung.py` | Update check and self-update from GitHub Releases |
 | `ClaudePulse.spec` | PyInstaller build: `ClaudePulse.exe` plus the small `claude_pulse_hook.exe` |
 
 State is kept in `%USERPROFILE%\.claude-pulse` – deliberately not in `%APPDATA%`, because the Claude app is packaged and sees its own copy of that folder.

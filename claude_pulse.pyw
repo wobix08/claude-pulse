@@ -3,14 +3,15 @@
 Start: .venv\\Scripts\\pythonw.exe claude_pulse.pyw
 Griff (Punkte) ziehen = an einen anderen Rand schieben; Klick = Liste auf/zu; Rechtsklick = Menü.
 """
-import math, sys, time, json
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QLockFile, QLocale
+import math, sys, time, json, threading, webbrowser
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, QLockFile, QLocale, QObject, Signal
 from PySide6.QtGui import QPainter, QColor, QFont, QPen, QPainterPath, QCursor, QFontDatabase, QFontMetricsF, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QMenu, QFrame)
 
 import quellen
 import wellen
 import einrichtung
+import aktualisierung
 
 # ---------- Aussehen ----------
 GRUND = QColor(17, 19, 23, 238)
@@ -24,7 +25,7 @@ LANG, BREIT = 264, 48          # Leistenmaß (logische Pixel; Windows-Skalierung
 GRIFF = 36                     # Länge der Griffzone am Anfang der Leiste
 MAX_STRICHE = 5
 EINSTELLUNGEN = quellen.DATEN / "einstellungen.json"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 # ---------- Sprache (Systemsprache Deutsch → Deutsch, sonst Englisch) ----------
 TEXTE = {
@@ -37,6 +38,21 @@ TEXTE = {
     "autostart": ("Mit Windows starten", "Start with Windows"),
     "hooks": ("Code-Sitzungen verfolgen (Hooks)", "Track Code sessions (hooks)"),
     "beenden": ("Claude Pulse beenden", "Quit Claude Pulse"),
+    "update_suchen": ("Nach Updates suchen", "Check for updates"),
+    "update_da": ("Update verfügbar: {}", "Update available: {}"),
+    "u_suche": ("Suche nach Updates …", "Checking for updates …"),
+    "u_keins": ("Keine Updates gefunden.", "No updates found."),
+    "u_keins_text": ("Version {} ist aktuell.", "Version {} is up to date."),
+    "u_gefunden": ("Update gefunden: {}", "Update found: {}"),
+    "u_gefunden_text": ("Installiert ist {}. Claude Pulse lädt das Update ({}\u00a0MB) und startet danach neu.",
+                        "Installed: {}. Claude Pulse downloads the update ({}\u00a0MB) and restarts."),
+    "u_quelle_text": ("Installiert ist {}. Diese Fassung läuft aus dem Quellcode: bitte per git oder neuem Download aktualisieren.",
+                      "Installed: {}. This copy runs from source: update via git or a new download."),
+    "u_jetzt": ("Jetzt aktualisieren", "Update now"), "u_seite": ("Release-Seite öffnen", "Open release page"),
+    "u_spaeter": ("Später", "Later"), "u_ok": ("OK", "OK"),
+    "u_laden": ("Lade Update … {} %", "Downloading update … {} %"),
+    "u_neustart": ("Update geladen. Claude Pulse startet neu …", "Update downloaded. Restarting Claude Pulse …"),
+    "u_fehler": ("Update fehlgeschlagen.", "Update failed."),
     "entfernen": ("Hooks und Autostart entfernen, beenden", "Remove hooks and autostart, then quit"),
     "wartet": ("{} WARTET", "{} WAITING"), "neu": ("{} NEU", "{} NEW"), "nichts": ("NICHTS OFFEN", "ALL CLEAR"),
     "nichts_titel": ("Nichts offen.", "All clear."),
@@ -112,6 +128,11 @@ class Leiste(QWidget):
 
         self.daten_takt = QTimer(self, timeout=self.aktualisieren)
         self.daten_takt.start(1500)
+        self.update_info = None          # vom stillen Hintergrund-Check gefundenes Update
+        self.update_dialog = UpdateDialog(self)
+        self.update_takt = QTimer(self, timeout=self.update_still_pruefen)
+        self.update_takt.start(24 * 3600 * 1000)
+        QTimer.singleShot(15000, self.update_still_pruefen)
         self.puls_takt = QTimer(self, timeout=self.update)
         self.puls_takt.setInterval(33)
         self.aktualisieren()
@@ -243,6 +264,8 @@ class Leiste(QWidget):
         wm.addAction(tr("vorschau_n"), lambda: self.welle_zeigen("nachricht"))
         wm.addAction(tr("vorschau_e"), lambda: self.welle_zeigen("entscheidung"))
         m.addAction(tr("oeffnen"), quellen.claude_nach_vorne)
+        bekannt = self.update_info["version"] if self.update_info else None
+        m.addAction(tr("update_da", bekannt) if bekannt else tr("update_suchen"), self.update_dialog.zeigen)
         m.addSeparator()
         a = m.addAction(tr("autostart"), self.autostart_umschalten)
         a.setCheckable(True)
@@ -271,6 +294,10 @@ class Leiste(QWidget):
         einrichtung.autostart_setzen(False)
         einstellungen_aendern(hooks=False, autostart=False)
         QApplication.quit()
+
+    def update_still_pruefen(self):
+        """Ohne Fenster prüfen; ein Fund erscheint nur als Menütext."""
+        self.update_dialog.im_hintergrund(lambda info: setattr(self, "update_info", info))
 
     def alle_gelesen(self):
         for e in self.eintraege:
@@ -371,6 +398,137 @@ class Leiste(QWidget):
 
 
 # ---------- Ausgeklappte Liste ----------
+class Bote(QObject):
+    """Bringt Ergebnisse aus dem Download-Faden sicher in den Qt-Hauptfaden."""
+    fertig = Signal(object)
+    fortschritt = Signal(float)
+
+
+class UpdateDialog(QWidget):
+    """Kleines Fenster im Stil der Liste: Update suchen, melden, laden, neu starten."""
+
+    def __init__(self, leiste):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.leiste = leiste
+        self.info = None
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setStyleSheet(Tafel.STIL + """
+            QPushButton#haupt { background: #e6e8eb; color: #121418; border: none; border-radius: 6px; padding: 0 16px; }
+            QPushButton#neben { background: transparent; color: #c4c9d0; border: 1px solid #343a43; border-radius: 6px; padding: 0 16px; }
+            QPushButton#neben:hover { border-color: #5a616b; color: #e6e8eb; }""")
+        self.setFixedWidth(360)
+        aussen = QVBoxLayout(self)
+        aussen.setContentsMargins(0, 0, 0, 0)
+        rahmen = QFrame(objectName="rahmen")
+        aussen.addWidget(rahmen)
+        l = self.rahmen_layout = QVBoxLayout(rahmen)
+        l.setContentsMargins(18, 14, 18, 16)
+        l.setSpacing(8)
+        self.kopf = QLabel(f"CLAUDE PULSE · {VERSION}", objectName="kopf")
+        self.kopf.setFont(schrift(MONO, 11, QFont.Normal, 10))
+        self.titel = QLabel()
+        self.titel.setFont(schrift(SANS, 15, QFont.Medium))
+        self.text = QLabel()
+        self.text.setFont(schrift(SANS, 13))
+        self.text.setWordWrap(True)
+        self.text.setStyleSheet("color: #8a9099;")
+        l.addWidget(self.kopf)
+        l.addSpacing(4)
+        l.addWidget(self.titel)
+        l.addWidget(self.text)
+        l.addSpacing(6)
+        knoepfe = QHBoxLayout()
+        knoepfe.addStretch()
+        self.neben = QPushButton(objectName="neben")
+        self.haupt = QPushButton(objectName="haupt")
+        for k in (self.neben, self.haupt):
+            k.setMinimumHeight(36)
+            k.setFont(schrift(SANS, 13, QFont.Medium))
+            k.setCursor(Qt.PointingHandCursor)
+            knoepfe.addWidget(k)
+        l.addLayout(knoepfe)
+        self.neben.clicked.connect(self.hide)
+        self.haupt.clicked.connect(self._haupt_klick)
+        self.bote = Bote()
+        self.bote.fertig.connect(lambda f: f())
+        self.bote.fortschritt.connect(lambda a: self.titel.setText(tr("u_laden", int(a * 100))))
+
+    def _zustand(self, titel, text="", haupt=None, neben=None):
+        self.titel.setText(titel)
+        self.text.setText(text)
+        self.text.setVisible(bool(text))
+        self.haupt.setVisible(bool(haupt))
+        self.neben.setVisible(bool(neben))
+        if haupt:
+            self.haupt.setText(haupt)
+        if neben:
+            self.neben.setText(neben)
+        for lay in (self.rahmen_layout, self.layout()):
+            lay.invalidate()
+            lay.activate()
+        self.resize(self.width(), self.layout().sizeHint().height())
+        g = self.leiste.bildschirm().availableGeometry()
+        self.move(g.center().x() - self.width() // 2, g.center().y() - self.height() // 2)
+
+    def _im_faden(self, arbeit, danach):
+        def lauf():
+            try:
+                ergebnis = arbeit()
+                self.bote.fertig.emit(lambda: danach(ergebnis, None))
+            except Exception as fehler:
+                self.bote.fertig.emit(lambda: danach(None, fehler))
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def im_hintergrund(self, rueckgabe):
+        self._im_faden(lambda: aktualisierung.suchen(VERSION), lambda info, fehler: rueckgabe(info) if not fehler else None)
+
+    def zeigen(self):
+        self.modus = "warten"
+        self._zustand(tr("u_suche"))
+        self.show()
+        self.raise_()
+        self._im_faden(lambda: aktualisierung.suchen(VERSION), self._gefunden)
+
+    def _gefunden(self, info, fehler):
+        self.info = info
+        self.leiste.update_info = info
+        if fehler:
+            self.modus = "zu"
+            self._zustand(tr("u_fehler"), str(fehler), haupt=tr("u_ok"))
+        elif not info:
+            self.modus = "zu"
+            self._zustand(tr("u_keins"), tr("u_keins_text", VERSION), haupt=tr("u_ok"))
+        elif aktualisierung.GEBAUT and info["url"]:
+            self.modus = "laden"
+            mb = max(1, round(info["groesse"] / 1e6))
+            self._zustand(tr("u_gefunden", info["version"]), tr("u_gefunden_text", VERSION, mb),
+                          haupt=tr("u_jetzt"), neben=tr("u_spaeter"))
+        else:
+            self.modus = "seite"
+            self._zustand(tr("u_gefunden", info["version"]), tr("u_quelle_text", VERSION),
+                          haupt=tr("u_seite"), neben=tr("u_spaeter"))
+
+    def _haupt_klick(self):
+        if self.modus == "seite":
+            webbrowser.open(self.info["seite"])
+            self.hide()
+        elif self.modus == "laden":
+            self.modus = "warten"
+            self._zustand(tr("u_laden", 0))
+            self._im_faden(lambda: aktualisierung.laden(self.info, self.bote.fortschritt.emit), self._geladen)
+        else:
+            self.hide()
+
+    def _geladen(self, neu, fehler):
+        if fehler:
+            self.modus = "zu"
+            self._zustand(tr("u_fehler"), str(fehler), haupt=tr("u_ok"))
+            return
+        self._zustand(tr("u_neustart"))
+        aktualisierung.anwenden(neu)
+        QTimer.singleShot(800, QApplication.quit)
+
+
 class Tafel(QWidget):
     STIL = """
         #rahmen { background: rgba(17,19,23,242); border: 1px solid #343a43; border-radius: 10px; }
