@@ -24,6 +24,7 @@ LANG, BREIT = 264, 48          # Leistenmaß (logische Pixel; Windows-Skalierung
 GRIFF = 36                     # Länge der Griffzone am Anfang der Leiste
 MAX_STRICHE = 5
 EINSTELLUNGEN = quellen.DATEN / "einstellungen.json"
+VERSION = "0.1.0"
 
 # ---------- Sprache (Systemsprache Deutsch → Deutsch, sonst Englisch) ----------
 TEXTE = {
@@ -36,6 +37,7 @@ TEXTE = {
     "autostart": ("Mit Windows starten", "Start with Windows"),
     "hooks": ("Code-Sitzungen verfolgen (Hooks)", "Track Code sessions (hooks)"),
     "beenden": ("Claude Pulse beenden", "Quit Claude Pulse"),
+    "entfernen": ("Hooks und Autostart entfernen, beenden", "Remove hooks and autostart, then quit"),
     "wartet": ("{} WARTET", "{} WAITING"), "neu": ("{} NEU", "{} NEW"), "nichts": ("NICHTS OFFEN", "ALL CLEAR"),
     "nichts_titel": ("Nichts offen.", "All clear."),
     "nichts_text": ("Keine Sitzung wartet auf dich.", "No session is waiting for you."),
@@ -250,6 +252,7 @@ class Leiste(QWidget):
         a.setChecked(einrichtung.hooks_aktiv())
         m.addSeparator()
         m.addAction(tr("beenden"), QApplication.quit)
+        m.addAction(tr("entfernen"), self.entfernen)
         m.exec(punkt)
 
     def autostart_umschalten(self):
@@ -261,6 +264,13 @@ class Leiste(QWidget):
         an = not einrichtung.hooks_aktiv()
         einrichtung.hooks_eintragen() if an else einrichtung.hooks_austragen()
         einstellungen_aendern(hooks=an)
+
+    def entfernen(self):
+        """Für Deinstallation: alles austragen, was Claude Pulse außerhalb seines Ordners eingetragen hat."""
+        einrichtung.hooks_austragen()
+        einrichtung.autostart_setzen(False)
+        einstellungen_aendern(hooks=False, autostart=False)
+        QApplication.quit()
 
     def alle_gelesen(self):
         for e in self.eintraege:

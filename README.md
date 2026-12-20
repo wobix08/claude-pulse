@@ -25,18 +25,24 @@ Tip: you can turn off Claude's notification *banners* in Windows settings (Setti
 
 ## Requirements
 
-- Windows 10 or 11
+- Windows 10 or 11 (64-bit)
 - Claude desktop app
-- Python 3.10 or newer ([python.org](https://www.python.org/downloads/))
 
 ## Install
 
-1. Download or clone this repository to a folder you want to keep it in.
-2. Double-click `install.cmd`.
+1. Download `ClaudePulse-<version>-win64.zip` from [Releases](../../releases/latest).
+2. Unzip it to a folder you want to keep (for example `Documents\ClaudePulse`). The hooks point to this folder.
+3. Start `ClaudePulse.exe`.
 
-The installer creates a virtual environment, installs the dependencies, adds the hooks to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.claude-pulse.bak`), turns on autostart and starts the bar.
+On first start it adds its hooks to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.claude-pulse.bak`), turns on autostart and appears at the right edge of your screen.
 
-The hooks point to this folder. If you move the folder, just start Claude Pulse once from the new place – it updates the paths itself.
+**Windows SmartScreen** may warn on first start because the exe is not code-signed. Click *More info* → *Run anyway*. If you prefer, run it from source instead (below).
+
+If you move the folder later, start `ClaudePulse.exe` once from the new place – it updates the paths itself.
+
+### From source (optional)
+
+Needs Python 3.10+. Clone the repository and double-click `install.cmd`. It creates a virtual environment, installs the dependencies, registers the hooks and autostart and starts the bar. To build the exe yourself: `pip install pyinstaller` and `pyinstaller ClaudePulse.spec`.
 
 ## Use
 
@@ -50,7 +56,7 @@ The interface follows your Windows language (German or English).
 
 ## Uninstall
 
-Double-click `uninstall.cmd` (removes the hooks and autostart), quit the bar via right-click, then delete this folder and `%USERPROFILE%\.claude-pulse`.
+Right-click the bar → **Remove hooks and autostart, then quit**. Then delete the folder and `%USERPROFILE%\.claude-pulse`. (From source: `uninstall.cmd` does the same.)
 
 ## Files
 
@@ -61,6 +67,7 @@ Double-click `uninstall.cmd` (removes the hooks and autostart), quit the bar via
 | `quellen.py` | Reads hook data, Windows notifications and the Claude window title |
 | `claude_pulse_hook.py` | Called by Claude Code; standard library only |
 | `einrichtung.py` | Adds/removes hooks and autostart (`python einrichtung.py install` / `uninstall`) |
+| `ClaudePulse.spec` | PyInstaller build: `ClaudePulse.exe` plus the small `claude_pulse_hook.exe` |
 
 State is kept in `%USERPROFILE%\.claude-pulse` – deliberately not in `%APPDATA%`, because the Claude app is packaged and sees its own copy of that folder.
 

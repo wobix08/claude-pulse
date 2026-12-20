@@ -5,11 +5,12 @@ damit es auf jedem Rechner und nach einem Verschieben des Ordners funktioniert.
 """
 import json, os, pathlib, shutil, sys, winreg
 
-ORDNER = pathlib.Path(__file__).resolve().parent
-HOOK = ORDNER / "claude_pulse_hook.py"
-APP = ORDNER / "claude_pulse.pyw"
+GEBAUT = getattr(sys, "frozen", False)     # True in der fertigen exe (PyInstaller)
+ORDNER = pathlib.Path(sys.executable).resolve().parent if GEBAUT else pathlib.Path(__file__).resolve().parent
+HOOK = ORDNER / ("claude_pulse_hook.exe" if GEBAUT else "claude_pulse_hook.py")
+APP = ORDNER / ("ClaudePulse.exe" if GEBAUT else "claude_pulse.pyw")
 CLAUDE_EINSTELLUNGEN = pathlib.Path.home() / ".claude" / "settings.json"
-KENNUNG = "claude_pulse_hook.py"          # daran erkennen wir unsere eigenen Hook-Einträge
+KENNUNG = "claude_pulse_hook"             # daran erkennen wir unsere eigenen Hook-Einträge (.py und .exe)
 WERKZEUGE = "AskUserQuestion|ExitPlanMode"
 EREIGNISSE = {                              # Ereignis -> matcher (None = alle)
     "Stop": None, "Notification": None, "UserPromptSubmit": None, "SessionEnd": None,
@@ -27,6 +28,8 @@ def _python(fenster=False):
 
 
 def hook_befehl():
+    if GEBAUT:
+        return f'"{HOOK.as_posix()}"'
     return f'"{_python().as_posix()}" "{HOOK.as_posix()}"'
 
 
@@ -98,6 +101,8 @@ def hooks_austragen():
 
 # ---------- Autostart ----------
 def autostart_befehl():
+    if GEBAUT:
+        return f'"{APP}"'
     return f'"{_python(fenster=True)}" "{APP}"'
 
 
