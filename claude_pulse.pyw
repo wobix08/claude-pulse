@@ -25,7 +25,7 @@ LANG, BREIT = 264, 48          # Leistenmaß (logische Pixel; Windows-Skalierung
 GRIFF = 36                     # Länge der Griffzone am Anfang der Leiste
 MAX_STRICHE = 5
 EINSTELLUNGEN = quellen.DATEN / "einstellungen.json"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 # ---------- Sprache (Systemsprache Deutsch → Deutsch, sonst Englisch) ----------
 TEXTE = {

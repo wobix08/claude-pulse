@@ -74,5 +74,10 @@ def anwenden(neu, ziel=PROGRAMMORDNER, neu_starten=True):
     zeilen.append(f'(goto) 2>nul & rd /s /q "{ARBEIT}"')
     skript = ARBEIT / "update.cmd"
     skript.write_text("\r\n".join(zeilen) + "\r\n", encoding="mbcs")
-    subprocess.Popen(["cmd", "/c", str(skript)], cwd=str(ARBEIT.parent),
-                     creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
+    # Vom eigenen Prozess lösen, sonst endet das Skript mit Claude Pulse (Job-Objekte beenden Kinder mit).
+    grund = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen(["cmd", "/c", str(skript)], cwd=str(ARBEIT.parent),
+                         creationflags=grund | subprocess.CREATE_BREAKAWAY_FROM_JOB, close_fds=True)
+    except OSError:  # Job erlaubt kein Ablösen
+        subprocess.Popen(["cmd", "/c", str(skript)], cwd=str(ARBEIT.parent), creationflags=grund, close_fds=True)
